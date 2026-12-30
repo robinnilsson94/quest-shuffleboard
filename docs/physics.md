@@ -16,7 +16,7 @@ Kod i `src/physics/`, tester i `world.test.ts`. Allt är egen kod.
 ## Rörelse
 | Storhet | Värde | Status |
 |---|---|---|
-| Glidfriktion | 0,045 / 0,032 / 0,022 | **uppskattat**: inget uppmätt värde hittades. Justeras efter känsla i headsetet |
+| Glidfriktion | 0,045 / 0,032 / 0,018 | **anpassat** till två klipp i källa 3, mätta bildruta för bildruta mot poängzonens 152 mm: cirka 0,037 för en puck som stannar efter en stöt, cirka 0,010 för ett skott med snurr. Osäkert, eftersom klippens uppspelningsfart kan vara ändrad |
 | Studs stål mot stål | 0,88 | uppskattat |
 | Kantfriktion | 0,12 | uppskattat |
 | Skålning | 0,25 mm | uppskattat; bord ställs in svagt konkava |

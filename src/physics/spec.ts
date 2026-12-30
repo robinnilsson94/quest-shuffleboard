@@ -45,5 +45,5 @@ export const THREE_LINE = 6 * INCH;
 export const TWO_LINE = 12 * INCH;
 
 /** Glidfriktion mellan puck och vaxad yta. */
-export const WAX = { 'långsamt': 0.045, normalt: 0.032, snabbt: 0.022 } as const;
+export const WAX = { 'långsamt': 0.045, normalt: 0.032, snabbt: 0.018 } as const;
 export type Wax = keyof typeof WAX;

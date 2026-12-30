@@ -39,18 +39,21 @@ for i in range(STAVES):
     seam = np.minimum(np.arange(b - a), np.arange(b - a)[::-1])
     stave *= (1 - 0.2 * np.exp(-seam / 0.9))[:, None, None]
     board[a:b] = stave
-save('board', board)
-
-# Vaxkornen: matta prickar i en annars blank lack. G-kanalen är ytans grovhet.
+# Vaxet: korn som ligger i fläckar och stråk och bryter upp speglingarna, som på bordet i referensklippen.
+# G-kanalen är ytans grovhet.
 n = 1024
-speck = np.zeros((n, n), np.float32)
-speck[rng.integers(0, n, 5200), rng.integers(0, n, 5200)] = rng.uniform(0.5, 1, 5200)
-speck = gaussian_filter(speck, 0.75, mode='wrap')
-speck /= speck.max()
-smear = gaussian_filter(rng.normal(0, 1, (n, n)), (5, 60), mode='wrap')
-smear /= np.abs(smear).max()
-rough = np.clip(0.17 + 0.07 * smear + 0.6 * speck, 0, 1)
+patch = gaussian_filter(rng.normal(0, 1, (n, n)), (9, 26), mode='wrap')
+patch = patch / patch.std() + 0.7 * (lambda s: s / s.std())(gaussian_filter(rng.normal(0, 1, (n, n)), (3, 60), mode='wrap'))
+patch = 1 / (1 + np.exp(-(patch - 0.5) * 2.6))
+grit = rng.random((n, n)) ** 3
+speck = gaussian_filter(np.where(grit > 0.93 - 0.35 * patch, 1.0, 0.0), 0.6, mode='wrap')
+speck = np.clip(speck * 1.5, 0, 1) * (0.25 + 0.75 * patch)
+rough = np.clip(0.15 + 0.13 * patch + 0.55 * speck, 0, 1)
 save('wax', np.stack([speck, rough, np.zeros_like(rough)], 2), 85)
+
+# Samma vax syns svagt ljust i färgen.
+layer = np.concatenate([speck, speck], 1)[..., None]
+save('board', board * (1 - 0.16 * layer) + 0.16 * layer * np.array([0.93, 0.88, 0.78]))
 
 # Sargen: ek betsad till mörk valnöt.
 oak = load('mocha_oak_veneer')
