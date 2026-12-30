@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shuffleboard i AR</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @font-face { font-family: 'Barlow Condensed'; font-weight: 700; src: url('/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2'); font-display: swap; }
+      @font-face { font-family: Barlow; font-weight: 500; src: url('/fonts/barlow-latin-500-normal.woff2') format('woff2'); font-display: swap; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1117; }
+      canvas { display: block; touch-action: none; }
+      #ui {
+        position: fixed; inset: 0; padding: 32px 24px; box-sizing: border-box;
+        display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 16px;
+        font: 500 18px/1.4 Barlow, system-ui, sans-serif; color: #fff; text-align: center; pointer-events: none;
+        background: linear-gradient(transparent 60%, #0b1117e6 85%);
+      }
+      h1 { position: absolute; top: 28px; left: 36px; margin: 0; font: 700 64px/0.9 'Barlow Condensed', system-ui, sans-serif; color: #ffb238; text-align: left; text-shadow: 0 2px 12px #0008; }
+      h1 span { display: block; font-size: 30px; color: #fff; }
+      #buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+      #buttons button {
+        min-width: 290px; padding: 20px 32px; border: 0; border-radius: 16px;
+        font: 700 30px 'Barlow Condensed', system-ui, sans-serif; background: #ffb238; color: #161006; cursor: pointer; pointer-events: auto;
+      }
+      #buttons button:hover:enabled { filter: brightness(1.12); }
+      #buttons button:disabled { background: #39434c; color: #b4c0c9; cursor: default; }
+      button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+      #status { margin: 0; color: #dbe3e8; }
+      @media (max-height: 560px) { h1 { font-size: 44px; top: 16px; left: 20px; } }
+    </style>
+  </head>
+  <body>
+    <div id="ui">
+      <h1><span>AR</span>SHUFFLEBOARD</h1>
+      <div id="buttons"><button id="enter" type="button" disabled>Ställ upp bordet i rummet</button></div>
+      <p id="status" role="status">Laddar …</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
