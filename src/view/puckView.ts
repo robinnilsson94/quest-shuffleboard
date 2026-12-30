@@ -1,5 +1,6 @@
-import { CanvasTexture, Color, Group, InstancedMesh, LatheGeometry, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, SRGBColorSpace, Vector2 } from 'three';
+import { BackSide, CanvasTexture, Color, Group, InstancedMesh, LatheGeometry, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, SRGBColorSpace, Vector2 } from 'three';
 import { PUCK, BOARD_WIDTH, type TableSpec } from '../physics/spec';
+import { reflected, REFLECTION_ORDER } from './reflection';
 import { surfaceY, type Owner, type Puck } from '../physics/world';
 
 const { radius: R, height: H } = PUCK;
@@ -21,6 +22,8 @@ export class PuckView {
   private readonly steel: InstancedMesh;
   private readonly caps: InstancedMesh;
   private readonly blobs: InstancedMesh;
+  /** Puckarnas spegelbild i lacken. */
+  private readonly mirror: InstancedMesh;
   private readonly dummy = new Object3D();
 
   constructor(private readonly pucks: readonly Puck[]) {
@@ -32,6 +35,12 @@ export class PuckView {
       new PlaneGeometry(R * 3, R * 3).rotateX(-Math.PI / 2),
       new MeshBasicMaterial({ map: blob(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), n,
     );
+    this.mirror = new InstancedMesh(this.steel.geometry, reflected(new MeshBasicMaterial({ color: 0xaeb2b6, side: BackSide }), 1.5), n);
+    this.mirror.instanceMatrix = this.steel.instanceMatrix;
+    this.mirror.renderOrder = REFLECTION_ORDER;
+    this.mirror.frustumCulled = false;
+    this.blobs.renderOrder = REFLECTION_ORDER + 2;
+    this.group.add(this.mirror);
     for (const mesh of [this.steel, this.caps]) mesh.castShadow = mesh.receiveShadow = true;
     for (const mesh of [this.steel, this.caps, this.blobs]) {
       mesh.frustumCulled = false;

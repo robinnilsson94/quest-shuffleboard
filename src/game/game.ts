@@ -1,4 +1,4 @@
-import { CanvasTexture, Quaternion, Ray, Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { CanvasTexture, Quaternion, Ray, Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3, type Matrix4, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import type { GameAudio } from '../audio/gameAudio';
 import { BOARD_WIDTH, GUTTER_DEPTH, GUTTER_END, GUTTER_SIDE, PUCK, TABLES, WAX, type TableSpec } from '../physics/spec';
 import { createPuck, launch, lay, moving, step, type Hit, type Owner, type Puck, type Shot } from '../physics/world';
@@ -7,6 +7,8 @@ import { Label, TITLE_FONT } from '../view/panel';
 import { PUCK_POSE } from '../view/playerHand';
 import { gripRotation } from '../view/puckGrip';
 import { PuckView } from '../view/puckView';
+import { updateReflections } from '../view/reflection';
+import { SandView } from '../view/sandView';
 import { Scoreboard } from '../view/scoreboard';
 import { floorShadow, TableView, type TableMaterials } from '../view/tableView';
 import { shake, think } from './ai';
@@ -15,6 +17,7 @@ import { Menu, type MenuAction } from './menu';
 import { Room } from './room';
 import { nextStarter, other, pastFoul, PUCKS_EACH, scoreFrame, valueOf } from './rules';
 import { loadSettings, saveSettings } from './settings';
+import { tableSolids, type Solid } from './touch';
 import { SlideTracker } from './tracker';
 
 const { radius: R, height: H } = PUCK;
@@ -24,8 +27,9 @@ const HALF = BOARD_WIDTH / 2;
 const RELEASE_LIMIT = 0.85;
 /** Långsammare än så räknas som att pucken ställs ned för att siktas om. */
 const MIN_SHOT = 0.22;
-/** Så långt under greppets mitt ligger pucken när man håller kontrollen över bordet. */
-const HAND_DROP = 0.055;
+/** Pucken landar när handen är nere vid bordet och lyfter först när handen tydligt höjs. */
+const LAND = 0.012;
+const LIFT = 0.055;
 const THINK_BUDGET = 3; // ms per bildruta
 
 type State = 'placing' | 'player' | 'kim' | 'rolling' | 'scored' | 'collect' | 'over';
@@ -34,8 +38,10 @@ type State = 'placing' | 'player' | 'kim' | 'rolling' | 'scored' | 'collect' | '
 interface Grab {
   puck: Puck;
   input: HandInput | null;
-  dx: number;
-  dz: number;
+  /** Från pucken till handen när den togs; går snabbt mot noll så att handen aldrig flyttas från kontrollen. */
+  pull: Vector3;
+  since: number;
+  grounded: boolean;
   tracker: SlideTracker;
 }
 
@@ -63,6 +69,7 @@ export interface GameParts {
 
 const v = new Vector3(), w = new Vector3();
 const ray = new Ray();
+const gripTurn = new Quaternion();
 
 export class Game {
   readonly room: Room;
@@ -72,6 +79,8 @@ export class Game {
   readonly score: Record<Owner, number> = { player: 0, kim: 0 };
   private table: TableSpec = TABLES[this.settings.table]!;
   private tableView: TableView | null = null;
+  private sand: SandView | null = null;
+  private solids: Solid[] = [];
   private shadow: ReturnType<typeof floorShadow> | null = null;
   private readonly puckView = new PuckView(this.pucks);
   private readonly board = new Scoreboard();
@@ -127,7 +136,10 @@ export class Game {
     this.shadow?.material.dispose();
     this.tableView = new TableView(this.table, this.parts.materials);
     this.shadow = floorShadow(this.table);
-    this.room.root.add(this.tableView.group, this.shadow);
+    this.sand?.dispose();
+    this.sand = new SandView(this.table, this.parts.materials.sand);
+    this.solids = tableSolids(this.table);
+    this.room.root.add(this.tableView.group, this.shadow, this.sand.mesh);
     this.room.fit(this.table);
     this.board.place(this.table);
     this.parts.kim.place(this.table, this.kimSide);
@@ -149,6 +161,7 @@ export class Game {
     this.kimTurn = null;
     this.parts.kim.reach = null;
     this.shotPucks.clear();
+    this.sand?.spread(now ? 1 : 0.55);
     this.flights = [];
     for (const mark of this.marks) mark.visible = false;
     for (const puck of this.pucks) {
@@ -287,6 +300,8 @@ export class Game {
     this.watch();
     kim.update(dt);
     this.puckView.update(this.table, this.menu.open ? 0 : this.rest);
+    this.sand?.update(this.pucks);
+    updateReflections(this.room.root, this.table);
     this.board.show({
       score: { ...this.score }, left: { player: this.left('player'), kim: this.left('kim') },
       turn: this.state === 'player' || this.state === 'kim' ? this.turn : null, hammer: other(this.starter), target: this.settings.target, message: this.message,
@@ -303,7 +318,7 @@ export class Game {
         if (!this.flights.length) this.nextTurn();
         break;
       case 'player':
-        this.playerTurn(time);
+        this.playerTurn(time, dt);
         break;
       case 'kim':
         this.playKim(dt);
@@ -436,16 +451,16 @@ export class Game {
 
   // ---- Spelarens skott ----
 
-  private playerTurn(time: number): void {
+  private playerTurn(time: number, dt: number): void {
     const { grab } = this;
     if (grab) {
-      this.hold(grab, time);
+      this.hold(grab, time, dt);
       return;
     }
     for (const input of this.parts.hands.all) {
       if (!input.gamepad) continue;
-      const at = this.handPoint(input, v);
       if (!input.pressed) continue;
+      const at = this.handPoint(input, v);
       const puck = this.nearest(at, 0.17) ?? (Math.abs(at.x) < 0.9 && at.z > this.table.length / 2 - 0.9 && at.z < this.table.length / 2 + 0.7 ? this.nearest(at, 9) : null);
       if (puck) {
         this.take(puck, input, at);
@@ -472,9 +487,21 @@ export class Game {
     return best;
   }
 
-  /** Greppets mitt i bordets koordinater. */
-  private handPoint({ space }: HandInput, out: Vector3): Vector3 {
-    return this.room.root.worldToLocal(out.setFromMatrixPosition(space.matrixWorld));
+  /**
+   * Där pucken hamnar i handen, i bordets koordinater. Handflatan stannar exakt vid kontrollen;
+   * bara vinkeln ändras till ett grepp plant mot bordet. `turn` får handens vridning.
+   */
+  private handPoint({ hand, space, side }: HandInput, out: Vector3, turn = gripTurn): Vector3 {
+    const { root } = this.room;
+    gripRotation(hand.puckGrip, side === 'right' ? 1 : -1, this.handYaw(space.matrixWorld) + hand.trim, turn);
+    root.worldToLocal(out.copy(hand.palm).applyMatrix4(space.matrixWorld));
+    return out.add(w.copy(hand.puckGrip.middle).sub(hand.palm).applyQuaternion(turn));
+  }
+
+  /** Kontrollens riktning i bordets plan. */
+  private handYaw(matrix: Matrix4): number {
+    w.set(0, 0, -1).transformDirection(matrix).applyQuaternion(rootInverse(this.room.root.quaternion));
+    return Math.atan2(-w.x, -w.z);
   }
 
   private take(puck: Puck, input: HandInput | null, at: Vector3): void {
@@ -482,48 +509,47 @@ export class Game {
     for (const p of this.pucks) {
       if (p !== puck && p.owner === 'player' && p.mode === 'board' && !this.shotPucks.has(p)) this.fly(p, this.rackSpot(p), 0.4, 'out');
     }
-    const close = Math.hypot(puck.x - at.x, puck.z - at.z) < 0.17;
-    this.grab = { puck, input, dx: close ? puck.x - at.x : 0, dz: close ? puck.z - at.z : 0, tracker: new SlideTracker() };
+    this.grab = { puck, input, pull: new Vector3(puck.x, puck.y, puck.z).sub(at), since: 0, grounded: !input, tracker: new SlideTracker() };
     puck.held = true;
     puck.mode = 'board';
     if (input) pulse(input, 0.4, 25);
     this.parts.audio.touch(this.world(puck.x, puck.y, puck.z));
   }
 
-  private hold(grab: Grab, time: number): void {
-    const { puck, input, tracker } = grab;
+  private hold(grab: Grab, time: number, dt: number): void {
+    const { puck, input, tracker, pull } = grab;
     let yaw = 0;
     if (input) {
       this.handPoint(input, v);
-      // Vridningen läses av kontrollens framåtriktning i bordsplanet.
-      w.set(0, 0, -1).transformDirection(input.space.matrixWorld).applyQuaternion(rootInverse(this.room.root.quaternion));
-      yaw = Math.atan2(-w.x, -w.z);
+      yaw = this.handYaw(input.space.matrixWorld);
     } else if (!this.mousePoint(v)) v.set(puck.x, 0, puck.z);
-    const x = v.x + grab.dx, z = v.z + grab.dz;
-    const before = tracker.release();
+    grab.since += dt;
+    const left = 1 - ease(grab.since / 0.12);
+    const x = v.x + pull.x * left, z = v.z + pull.z * left;
+    const height = input ? v.y + pull.y * left : H / 2;
     const { length } = this.table;
-    const over = Math.abs(x) < HALF && z < length / 2 && z > -length / 2;
-    const height = v.y - HAND_DROP;
-    const onBoard = over && height < 0.14;
-    tracker.add(time, x, z, yaw);
-    const targetY = onBoard || !input ? H / 2 : Math.max(over ? H / 2 : -GUTTER_DEPTH + H / 2, height);
-    const wasOn = puck.y < H / 2 + 0.002 && Math.abs(puck.x) < HALF && puck.z < length / 2;
+    const over = Math.abs(x) < HALF && Math.abs(z) < length / 2;
+    if (left <= 0) tracker.add(time, x, z, yaw);
+    const { vx, vz } = tracker.release();
+    const speed = Math.hypot(vx, vz);
+    const was = grab.grounded;
+    grab.grounded = over && (!input || height < H / 2 + (was ? LIFT : LAND));
+    if (input && grab.grounded && !was) {
+      pulse(input, 0.55, 22);
+      this.parts.audio.touch(this.world(x, 0, z));
+    }
+    const target = grab.grounded ? H / 2 : Math.max(over ? H / 2 : -GUTTER_DEPTH + H / 2, height);
     puck.x = x;
     puck.z = z;
-    puck.y += (targetY - puck.y) * 0.45;
-    if (Math.abs(puck.y - targetY) < 0.001) puck.y = targetY;
+    // Dämpas bara när pucken landar eller lyfter; i luften följer den handen direkt.
+    puck.y = grab.grounded || was ? puck.y + (target - puck.y) * (1 - Math.exp(-dt * 60)) : target;
     puck.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-    const speed = Math.hypot(before.vx, before.vz);
-    if (onBoard) {
-      this.parts.audio.slide(speed, this.world(x, 0, z));
-      if (input) {
-        if (!wasOn && puck.y < H / 2 + 0.002) pulse(input, 0.5, 20);
-        else if (speed > 0.08) pulse(input, Math.min(0.14, 0.03 + speed * 0.04), 14);
-      }
-    }
-    const crossed = onBoard && z < length / 2 - RELEASE_LIMIT;
+    this.parts.audio.slide(grab.grounded ? speed : 0, this.world(x, 0, z));
+    // Sandens rasp i handen, starkare ju fortare pucken glider.
+    if (input && grab.grounded && speed > 0.06) pulse(input, Math.min(0.28, 0.05 + speed * 0.08) * (0.6 + 0.8 * Math.random()), 12);
+    const crossed = grab.grounded && z < length / 2 - RELEASE_LIMIT;
     if (!crossed && !(input ? input.released || !input.gamepad : this.mouse.released)) return;
-    this.letGo(grab, onBoard, crossed);
+    this.letGo(grab, over && height < H / 2 + 0.1, crossed);
   }
 
   private letGo({ puck, tracker, input }: Grab, onBoard: boolean, crossed: boolean): void {
@@ -676,32 +702,37 @@ export class Game {
     const root = this.room.root;
     for (const input of this.parts.hands.all) {
       if (!input.gamepad) continue;
-      const { hand, space, side } = input;
+      const { hand, space } = input;
       const held = this.grab?.input === input ? this.grab.puck : null;
-      let puck = held;
-      if (!puck && this.state === 'player' && !this.grab && !this.menu.open) puck = this.nearest(this.handPoint(input, v), 0.15);
-      const goal = held ? 1 : puck ? 0.55 : 0;
-      input.pose += (goal - input.pose) * (1 - Math.exp(-dt * 18));
-      hand.setPose(PUCK_POSE * input.pose, 0);
+      const goal = held ? 1 : 0;
+      input.pose += (goal - input.pose) * (1 - Math.exp(-dt * (held ? 22 : 14)));
+      // Fingrarna formar sig redan när en puck är inom räckhåll, men handen flyttas inte.
+      const near = !held && this.state === 'player' && !this.grab && !this.menu.open && this.nearest(this.handPoint(input, v), 0.15);
+      hand.setPose(PUCK_POSE * Math.max(input.pose, near ? 0.7 : 0), 0);
       space.matrixWorld.decompose(hand.group.position, hand.group.quaternion, w);
-      if (puck) input.gripped = puck;
-      if (input.pose < 0.02 || !input.gripped) continue;
-      const p = input.gripped;
-      if (!puck && this.shotPucks.has(p)) {
-        // Pucken har glidit iväg: handen går tillbaka till kontrollen från platsen där den släppte.
-        input.pose = Math.min(input.pose, 0.9);
-      } else input.gripSpot.set(p.x, p.y, p.z);
-      const sign = side === 'right' ? 1 : -1;
-      v.set(0, 0, -1).transformDirection(space.matrixWorld).applyQuaternion(rootInverse(root.quaternion));
-      const yaw = Math.max(-0.9, Math.min(0.9, Math.atan2(-v.x, -v.z)));
-      const turn = gripRotation(hand.puckGrip, sign, yaw, new Quaternion());
-      const at = input.gripSpot.clone().sub(v.copy(hand.puckGrip.middle).applyQuaternion(turn));
+      this.feel(input, dt, !held && !this.menu.open && this.state !== 'placing');
+      if (held) input.gripHeight = held.y;
+      if (input.pose < 0.02) continue;
+      const turn = new Quaternion();
+      const at = this.handPoint(input, new Vector3(), turn);
+      at.y = input.gripHeight;
+      at.sub(v.copy(hand.puckGrip.middle).applyQuaternion(turn));
       root.localToWorld(at);
       turn.premultiply(root.quaternion);
       const k = ease(input.pose);
       hand.group.position.lerp(at, k);
       hand.group.quaternion.slerp(turn, k);
     }
+  }
+
+  /** Kontrollen vibrerar när handen nuddar bordet, från alla håll. */
+  private feel(input: HandInput, dt: number, active: boolean): void {
+    const { hand, space, touch } = input;
+    const points = hand.feelers.map((point) => this.room.root.worldToLocal(point.clone().applyMatrix4(space.matrixWorld)));
+    const { strength, hit } = touch.update(points, this.solids, dt);
+    if (!active) return;
+    if (strength > 0) pulse(input, strength, hit ? 45 : 14);
+    if (hit) this.parts.audio.hit('wood', strength * 0.9, this.world(hit.x, hit.y, hit.z));
   }
 
   openMenu(): void {

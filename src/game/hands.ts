@@ -1,5 +1,5 @@
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3, type Object3D, type Ray, type WebGLRenderer } from 'three';
-import type { Puck } from '../physics/world';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, type Object3D, type Ray, type WebGLRenderer } from 'three';
+import { Touch } from './touch';
 import type { PlayerHand } from '../view/playerHand';
 
 export type Side = 'left' | 'right';
@@ -42,9 +42,9 @@ export interface HandInput {
   rawX: number;
   /** Hur långt handen gått från kontrollen till pucken, 0–1. */
   pose: number;
-  /** Senaste pucken handen låg på, och var i bordets koordinater. */
-  gripped: Puck | null;
-  gripSpot: Vector3;
+  /** Höjden på pucken handen senast höll, i bordets koordinater. */
+  gripHeight: number;
+  touch: Touch;
 }
 
 /** Läser båda kontrollerna och visar spelarens händer. */
@@ -56,7 +56,7 @@ export class Hands {
     const create = (side: Side, hand: PlayerHand): HandInput => ({
       side, hand, space: new Group(), gamepad: null, squeezing: false,
       pressed: false, released: false, lower: false, upper: false,
-      upperHeld: false, upperReleased: false, trigger: false, stickX: 0, stickY: 0, rawX: 0, pose: 0, gripped: null, gripSpot: new Vector3(),
+      upperHeld: false, upperReleased: false, trigger: false, stickX: 0, stickY: 0, rawX: 0, pose: 0, gripHeight: 0, touch: new Touch(),
       aim: new Group(), beam: createBeam(),
     });
     this.all = [create('left', left), create('right', right)];

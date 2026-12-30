@@ -47,3 +47,13 @@ export const TWO_LINE = 12 * INCH;
 /** Glidfriktion mellan puck och vaxad yta. */
 export const WAX = { 'långsamt': 0.045, normalt: 0.032, snabbt: 0.018 } as const;
 export type Wax = keyof typeof WAX;
+
+/** Undersidan av sargen, och benens lägen (mitt) och halva bredd. */
+export const CABINET_BOTTOM = -0.24;
+export const LEG = 0.055;
+export function legs({ length }: Pick<TableSpec, 'length'>): { x: number; z: number }[] {
+  const pairs = length > 5 ? 4 : length > 3.5 ? 3 : 2;
+  const inset = length / 2 + GUTTER_END + WALL - 0.3;
+  const x = BOARD_WIDTH / 2 + GUTTER_SIDE + WALL - 0.09;
+  return Array.from({ length: pairs * 2 }, (_, i) => ({ x: i % 2 ? x : -x, z: -inset + (2 * inset * (i >> 1)) / (pairs - 1) }));
+}

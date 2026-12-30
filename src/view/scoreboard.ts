@@ -1,7 +1,8 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { BACKSTOP, GUTTER_END, WALL, type TableSpec } from '../physics/spec';
 import type { Owner } from '../physics/world';
 import { box, createPanel, FONT, TITLE_FONT } from './panel';
+import { reflected, REFLECTION_ORDER } from './reflection';
 
 export interface ScoreState {
   score: Record<Owner, number>;
@@ -36,7 +37,12 @@ export class Scoreboard {
       leg.position.set(side * 0.24, (bottom - BACKSTOP) / 2 + 0.03, 0);
       this.group.add(leg);
     }
-    this.group.add(frame, this.panel.mesh);
+    // Spegelbilden är suddig, eftersom tavlan sitter högt över en matt lack.
+    const mirror = new Mesh(new PlaneGeometry(WIDTH + 0.024, HEIGHT + 0.024), reflected(new MeshBasicMaterial({ map: this.panel.texture, side: DoubleSide }), 1, 3.5));
+    mirror.position.copy(this.panel.mesh.position);
+    mirror.renderOrder = REFLECTION_ORDER;
+    mirror.frustumCulled = false;
+    this.group.add(frame, this.panel.mesh, mirror);
   }
 
   place({ length }: TableSpec): void {

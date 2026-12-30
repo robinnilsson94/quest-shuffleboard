@@ -48,7 +48,7 @@ patch = 1 / (1 + np.exp(-(patch - 0.5) * 2.6))
 grit = rng.random((n, n)) ** 3
 speck = gaussian_filter(np.where(grit > 0.93 - 0.35 * patch, 1.0, 0.0), 0.6, mode='wrap')
 speck = np.clip(speck * 1.5, 0, 1) * (0.25 + 0.75 * patch)
-rough = np.clip(0.15 + 0.13 * patch + 0.55 * speck, 0, 1)
+rough = np.clip(0.1 + 0.1 * patch + 0.4 * speck, 0, 1)
 save('wax', np.stack([speck, rough, np.zeros_like(rough)], 2), 85)
 
 # Samma vax syns svagt ljust i färgen.
@@ -66,3 +66,20 @@ save('cabinet', walnut * (1 + 1.6 * g[..., None]) * np.array([1.0, 1, 1]))
 f = sum(gaussian_filter(rng.normal(0, 1, (512, 512)), s, mode='wrap') * s for s in (0.7, 1.5, 4))
 f /= f.std()
 save('felt', np.array([0.075, 0.08, 0.085]) * (1 + 0.22 * f[..., None]))
+
+# Sandkornen (silikonkulor och majsmjöl). R: skuggad ljushet, G: slumptal per korn, B: täckning. 0,2 m per ruta.
+# Kornen ritas större än i verkligheten så att de syns i headsetet.
+n = 1024
+R, G, B = np.full((n, n), 0.85, np.float32), np.full((n, n), 0.5, np.float32), np.zeros((n, n), np.float32)
+yy, xx = np.mgrid[-5:6, -5:6]
+for _ in range(26000):
+    cy, cx, r = rng.integers(0, n), rng.integers(0, n), rng.choice([1.7, 2.3, 3.0, 4.0], p=[0.45, 0.32, 0.17, 0.06])
+    d = np.hypot(yy - rng.uniform(-0.5, 0.5), xx - rng.uniform(-0.5, 0.5)) / r
+    cover = np.clip((1.15 - d) * r, 0, 1)
+    shade = np.clip(0.8 - 0.22 * (yy + xx) / (2 * r), 0.35, 1) * rng.uniform(0.85, 1.05)
+    iy, ix = np.ix_((cy + yy[:, 0]) % n, (cx + xx[0]) % n)
+    more = cover > B[iy, ix]
+    R[iy, ix] = np.where(more, shade, R[iy, ix])
+    G[iy, ix] = np.where(more, rng.random(), G[iy, ix])
+    B[iy, ix] = np.maximum(B[iy, ix], cover)
+save('sand', np.stack([R, G, B], 2), 90)

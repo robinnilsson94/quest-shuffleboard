@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
-import { measureGrip, type GripFrame } from './puckGrip';
+import { gripRotation, measureGrip, type GripFrame } from './puckGrip';
 
 export type HandSide = 'left' | 'right';
 
@@ -27,6 +27,12 @@ export class PlayerHand {
   readonly group = new Group();
   /** Så hålls en puck, uppmätt i handens egen rymd. */
   readonly puckGrip: GripFrame;
+  /** Handflatans mitt i kontrollens rymd. Den ligger stilla när handen vrids till pucken. */
+  readonly palm = new Vector3();
+  /** Handflata och fingertoppar i kontrollens rymd, för känseln mot bordet. */
+  readonly feelers: Vector3[];
+  /** Vridning som får greppet att peka åt samma håll som den fria handen. */
+  readonly trim: number;
   private readonly joints: Joint[] = [];
   private grip = -1;
   private point = -1;
@@ -74,6 +80,17 @@ export class PlayerHand {
     this.setPose(PUCK_POSE, 0);
     this.puckGrip = measureGrip(this.group, this.group, 'r');
     this.setPose(0, 0);
+    this.group.updateMatrixWorld(true);
+    const at = (name: string): Vector3 => this.group.getObjectByName(name)!.getWorldPosition(new Vector3());
+    const wrist = at('hand_r'), knuckle = at('middle1_r');
+    this.palm.addVectors(wrist, knuckle).multiplyScalar(0.5);
+    this.feelers = [this.palm, ...['thumb', 'index', 'middle', 'pinky'].map((finger) => {
+      const last = at(`${finger}3_r`);
+      return last.add(last.clone().sub(at(`${finger}2_r`)).setLength(0.02));
+    })];
+    const free = knuckle.sub(wrist);
+    const held = free.clone().applyQuaternion(gripRotation(this.puckGrip, side === 'right' ? 1 : -1, 0, new Quaternion()));
+    this.trim = Math.atan2(-free.x, -free.z) - Math.atan2(-held.x, -held.z);
   }
 
   /** grip 0..1: öppen hand till sluten. point 0..1: pekande hand, går före greppet. */

@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  BACKSTOP, BOARD_THICKNESS, BOARD_WIDTH, GUTTER_DEPTH, GUTTER_END, GUTTER_SIDE, SURFACE_HEIGHT, THREE_LINE, TWO_LINE, WALL, type TableSpec,
+  BACKSTOP, BOARD_THICKNESS, BOARD_WIDTH, CABINET_BOTTOM, GUTTER_DEPTH, GUTTER_END, GUTTER_SIDE, LEG, legs, SURFACE_HEIGHT, THREE_LINE, TWO_LINE, WALL, type TableSpec,
 } from '../physics/spec';
 import { TITLE_FONT } from './panel';
 
@@ -17,6 +17,7 @@ export interface TableMaterials {
   cabinet: MeshStandardMaterial;
   felt: MeshStandardMaterial;
   metal: MeshStandardMaterial;
+  sand: Texture;
 }
 
 export async function loadTableMaterials(anisotropy: number): Promise<TableMaterials> {
@@ -28,13 +29,14 @@ export async function loadTableMaterials(anisotropy: number): Promise<TableMater
     if (color) texture.colorSpace = SRGBColorSpace;
     return texture;
   };
-  const [board, wax, cabinet, felt] = await Promise.all([load('board', true), load('wax', false), load('cabinet', true), load('felt', true)]);
+  const [board, wax, cabinet, felt, sand] = await Promise.all([load('board', true), load('wax', false), load('cabinet', true), load('felt', true), load('sand', false)]);
   return {
     // Metallkanalen i wax.webp är noll, så lacken förblir icke-metall.
-    board: new MeshStandardMaterial({ map: board, roughnessMap: wax, roughness: 1, metalness: 0, envMapIntensity: 1 }),
+    board: new MeshStandardMaterial({ map: board, roughnessMap: wax, roughness: 1, metalness: 0, envMapIntensity: 1.25 }),
     cabinet: new MeshStandardMaterial({ map: cabinet, roughness: 0.38, envMapIntensity: 0.8 }),
     felt: new MeshStandardMaterial({ map: felt, roughness: 1, envMapIntensity: 0.5 }),
     metal: new MeshStandardMaterial({ color: 0x35373a, roughness: 0.35, metalness: 0.9 }),
+    sand,
   };
 }
 
@@ -151,7 +153,7 @@ function plank(length: number): BufferGeometry {
 function cabinet(length: number): BufferGeometry {
   const x = HALF + GUTTER_SIDE, z = length / 2 + GUTTER_END;
   const X = x + WALL, Z = z + WALL;
-  const low = -0.24;
+  const low = CABINET_BOTTOM;
   const parts = [
     box(-X, -x, low, 0, -Z, Z), box(x, X, low, 0, -Z, Z), box(-x, x, low, 0, z, Z), box(-x, x, low, BACKSTOP, -Z, -z),
     // Profil längs ovankanten och sockeln.
@@ -159,18 +161,15 @@ function cabinet(length: number): BufferGeometry {
     box(-X - 0.008, -X, low, low + 0.03, -Z, Z), box(X, X + 0.008, low, low + 0.03, -Z, Z),
   ];
   // Benpar: kraftiga stolpar med tvärbalk.
-  const pairs = length > 5 ? 4 : length > 3.5 ? 3 : 2;
-  const inset = Z - 0.3;
   const floor = -SURFACE_HEIGHT + 0.03;
-  for (let i = 0; i < pairs; i++) {
-    const at = -inset + (2 * inset * i) / (pairs - 1);
-    for (const side of [-1, 1]) {
-      const cx = side * (X - 0.09);
-      parts.push(box(cx - 0.055, cx + 0.055, floor, low, at - 0.055, at + 0.055));
-      parts.push(box(cx - 0.068, cx + 0.068, low - 0.04, low, at - 0.068, at + 0.068));
-      parts.push(box(cx - 0.065, cx + 0.065, floor, floor + 0.07, at - 0.065, at + 0.065));
-    }
-    parts.push(box(-X + 0.14, X - 0.14, floor + 0.1, floor + 0.17, at - 0.025, at + 0.025));
+  for (const { x: cx, z: at } of legs({ length })) {
+    const post = (half: number, y0: number, y1: number): void => {
+      parts.push(box(cx - half, cx + half, y0, y1, at - half, at + half));
+    };
+    post(LEG, floor, low);
+    post(0.068, low - 0.04, low);
+    post(0.065, floor, floor + 0.07);
+    if (cx > 0) parts.push(box(-X + 0.14, X - 0.14, floor + 0.1, floor + 0.17, at - 0.025, at + 0.025));
   }
   return planarUv(mergeGeometries(parts), 0.8, 0.8);
 }
@@ -188,17 +187,7 @@ function gutter(length: number): BufferGeometry {
 }
 
 function feet(length: number): BufferGeometry {
-  const X = HALF + GUTTER_SIDE + WALL, inset = length / 2 + GUTTER_END + WALL - 0.3;
-  const pairs = length > 5 ? 4 : length > 3.5 ? 3 : 2;
-  const parts: BufferGeometry[] = [];
-  for (let i = 0; i < pairs; i++) {
-    const at = -inset + (2 * inset * i) / (pairs - 1);
-    for (const side of [-1, 1]) {
-      const cx = side * (X - 0.09);
-      parts.push(box(cx - 0.035, cx + 0.035, -SURFACE_HEIGHT, -SURFACE_HEIGHT + 0.03, at - 0.035, at + 0.035));
-    }
-  }
-  return mergeGeometries(parts);
+  return mergeGeometries(legs({ length }).map(({ x, z }) => box(x - 0.035, x + 0.035, -SURFACE_HEIGHT, -SURFACE_HEIGHT + 0.03, z - 0.035, z + 0.035)));
 }
 
 /** Mjuk, färdig skugga mot det riktiga golvet. */
