@@ -71,8 +71,8 @@ async function start(): Promise<void> {
         button.disabled = false;
         status.textContent = 'Välkommen tillbaka.';
         scene.background = backdrop;
-        resetCamera();
         game.sessionEnded();
+        setTimeout(resetCamera); // Three.js släpper sessionen först efter den här händelsen
       });
       await renderer.xr.setSession(session);
       scene.background = null; // rummet syns genom kameran
